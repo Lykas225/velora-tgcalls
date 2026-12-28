@@ -75,7 +75,7 @@ public:
         const int result = _socket->Connect(proxyAddress);
         if (result < 0) {
             const int error = _socket->GetError();
-            if (!webrtc::IsBlockingError(error)) {
+            if (!rtc::IsBlockingError(error)) {
                 return fail(error ? error : ECONNREFUSED);
             }
         } else if (_socket->GetState() == CS_CONNECTED) {
@@ -251,7 +251,7 @@ private:
                 continue;
             }
             const int error = _socket->GetError();
-            if (result < 0 && webrtc::IsBlockingError(error)) {
+            if (result < 0 && rtc::IsBlockingError(error)) {
                 return;
             }
             closeWithError(error ? error : ECONNRESET);
@@ -301,7 +301,7 @@ private:
             }
             if (count == 0) {
                 closeWithError(ECONNRESET);
-            } else if (!webrtc::IsBlockingError(_socket->GetError())) {
+            } else if (!rtc::IsBlockingError(_socket->GetError())) {
                 closeWithError(_socket->GetError() ? _socket->GetError() : ECONNRESET);
             }
             break;
