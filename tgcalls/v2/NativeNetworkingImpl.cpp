@@ -1,4 +1,5 @@
 #include "v2/NativeNetworkingImpl.h"
+#include "v2/Socks5PacketSocketFactory.h"
 #include "p2p/base/p2p_constants.h"
 #include "api/environment/environment_factory.h"
 #include "rtc_base/time_utils.h"
@@ -237,12 +238,20 @@ _dataChannelMessageReceived(configuration.dataChannelMessageReceived) {
     _underlyingSocketFactory = _threads->getNetworkThread()->socketserver();
     
     _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
+    auto *socketServer = _threads->getNetworkThread()->socketserver();
+    std::unique_ptr<webrtc::PacketSocketFactory> baseSocketFactory;
     if (getCustomParameterBool(_customParameters, "network_standalone_reflectors")) {
-        _socketFactory = std::make_unique<WrappedBasicPacketSocketFactory>(std::make_unique<webrtc::BasicPacketSocketFactory>(_threads->getNetworkThread()->socketserver()), true);
-        _networkManager = std::make_unique<WrappedNetworkManager>(_env, _networkMonitorFactory.get(), _threads->getNetworkThread()->socketserver());
+        baseSocketFactory = std::make_unique<WrappedBasicPacketSocketFactory>(
+            std::make_unique<webrtc::BasicPacketSocketFactory>(socketServer), true);
+        _networkManager = std::make_unique<WrappedNetworkManager>(_env, _networkMonitorFactory.get(), socketServer);
     } else {
-        _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(_threads->getNetworkThread()->socketserver());
-        _networkManager = std::make_unique<webrtc::BasicNetworkManager>(_env, _threads->getNetworkThread()->socketserver(), _networkMonitorFactory.get());
+        baseSocketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(socketServer);
+        _networkManager = std::make_unique<webrtc::BasicNetworkManager>(_env, socketServer, _networkMonitorFactory.get());
+    }
+    if (_proxy) {
+        _socketFactory = std::make_unique<Socks5PacketSocketFactory>(socketServer, std::move(baseSocketFactory), *_proxy);
+    } else {
+        _socketFactory = std::move(baseSocketFactory);
     }
     
     _asyncResolverFactory = std::make_unique<webrtc::BasicAsyncDnsResolverFactory>();
