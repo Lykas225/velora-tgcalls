@@ -133,6 +133,7 @@ struct GroupInstanceStats {
 
 struct GroupInstanceDescriptor {
     std::shared_ptr<Threads> threads;
+    std::unique_ptr<Proxy> proxy;
     GroupConfig config;
     std::string statsLogPath;
     std::function<void(GroupNetworkState)> networkStateUpdated;

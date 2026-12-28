@@ -1,5 +1,7 @@
 #include "group/GroupNetworkManager.h"
 
+#include "../Instance.h"
+#include "v2/Socks5PacketSocketFactory.h"
 #include "p2p/base/basic_packet_socket_factory.h"
 #include "p2p/client/basic_port_allocator.h"
 #include "p2p/base/p2p_transport_channel.h"
@@ -338,7 +340,9 @@ GroupNetworkManager::GroupNetworkManager(
     std::function<void(uint32_t, uint8_t, bool)> audioActivityUpdated,
     bool zeroAudioLevel,
     std::function<void(uint32_t)> anyActivityUpdated,
-    std::shared_ptr<Threads> threads) :
+    std::shared_ptr<Threads> threads,
+    std::string socksProxyHost,
+    uint16_t socksProxyPort) :
 _env(env),
 _threads(std::move(threads)),
 _stateUpdated(std::move(stateUpdated)),
@@ -356,7 +360,16 @@ _anyActivityUpdated(anyActivityUpdated) {
 
     _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
 
-    _socketFactory.reset(new webrtc::BasicPacketSocketFactory(_threads->getNetworkThread()->socketserver()));
+    auto *socketServer = _threads->getNetworkThread()->socketserver();
+    if (!socksProxyHost.empty() && socksProxyPort != 0) {
+        Proxy proxy;
+        proxy.host = std::move(socksProxyHost);
+        proxy.port = socksProxyPort;
+        _proxySocketFactory = std::make_unique<Socks5SocketFactory>(socketServer, std::move(proxy));
+        _socketFactory.reset(new webrtc::BasicPacketSocketFactory(_proxySocketFactory.get()));
+    } else {
+        _socketFactory.reset(new webrtc::BasicPacketSocketFactory(socketServer));
+    }
     _networkManager = std::make_unique<webrtc::BasicNetworkManager>(_env, _threads->getNetworkThread()->socketserver(), _networkMonitorFactory.get());
     _asyncResolverFactory = std::make_unique<webrtc::BasicAsyncDnsResolverFactory>();
 
@@ -385,6 +398,7 @@ GroupNetworkManager::~GroupNetworkManager() {
     _portAllocator.reset();
     _networkManager.reset();
     _socketFactory.reset();
+    _proxySocketFactory.reset();
 }
 
 void GroupNetworkManager::resetDtlsSrtpTransport() {
@@ -395,6 +409,9 @@ void GroupNetworkManager::resetDtlsSrtpTransport() {
     flags |=
         webrtc::PORTALLOCATOR_ENABLE_IPV6 |
         webrtc::PORTALLOCATOR_ENABLE_IPV6_ON_WIFI;
+    if (_proxySocketFactory) {
+        flags |= webrtc::PORTALLOCATOR_DISABLE_UDP | webrtc::PORTALLOCATOR_DISABLE_STUN;
+    }
     
     portAllocator->set_flags(flags);
     portAllocator->Initialize();

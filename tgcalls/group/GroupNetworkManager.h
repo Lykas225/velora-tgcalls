@@ -17,8 +17,10 @@
 #include "pc/sctp_data_channel.h"
 #include "modules/rtp_rtcp/source/rtp_packet_received.h"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include "Message.h"
 #include "ThreadLocalObject.h"
@@ -46,6 +48,7 @@ class RtpTransport;
 
 namespace tgcalls {
 
+class Socks5SocketFactory;
 struct Message;
 class SctpDataChannelProviderInterfaceImpl;
 class Threads;
@@ -68,7 +71,9 @@ public:
         std::function<void(uint32_t, uint8_t, bool)> audioActivityUpdated,
         bool zeroAudioLevel,
         std::function<void(uint32_t)> anyActivityUpdated,
-        std::shared_ptr<Threads> threads);
+        std::shared_ptr<Threads> threads,
+        std::string socksProxyHost = {},
+        uint16_t socksProxyPort = 0);
     ~GroupNetworkManager();
 
     void start();
@@ -113,6 +118,7 @@ private:
     std::function<void(uint32_t)> _anyActivityUpdated;
 
     std::unique_ptr<webrtc::NetworkMonitorFactory> _networkMonitorFactory;
+    std::unique_ptr<Socks5SocketFactory> _proxySocketFactory;
     std::unique_ptr<webrtc::BasicPacketSocketFactory> _socketFactory;
     std::unique_ptr<webrtc::BasicNetworkManager> _networkManager;
     std::unique_ptr<webrtc::TurnCustomizer> _turnCustomizer;

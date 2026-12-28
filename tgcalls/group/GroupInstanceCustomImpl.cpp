@@ -1048,6 +1048,7 @@ class GroupInstanceCustomInternal : public std::enable_shared_from_this<GroupIns
 public:
     GroupInstanceCustomInternal(GroupInstanceDescriptor &&descriptor, std::shared_ptr<Threads> threads) :
     _threads(std::move(threads)),
+    _proxy(std::move(descriptor.proxy)),
     _statsLogPath(descriptor.statsLogPath),
     _networkStateUpdated(descriptor.networkStateUpdated),
     _signalBarsUpdated(descriptor.signalBarsUpdated),
@@ -1170,8 +1171,10 @@ public:
             << groupOpusDredDescription(_dredFixedPacketLossPercent, _dredReceiveEnabled, _opusDnnWeights);
 
         bool takeAudioLevelFromNetwork = _e2eEncryptDecrypt == nullptr;
+        const std::string proxyHost = _proxy ? _proxy->host : std::string();
+        const uint16_t proxyPort = _proxy ? _proxy->port : 0;
 
-        _networkManager.reset(new ThreadLocalObject<GroupNetworkManager>(_threads->getNetworkThread(), [weak, threads = _threads, takeAudioLevelFromNetwork, env = _webrtcEnvironment] () mutable {
+        _networkManager.reset(new ThreadLocalObject<GroupNetworkManager>(_threads->getNetworkThread(), [weak, threads = _threads, takeAudioLevelFromNetwork, env = _webrtcEnvironment, proxyHost, proxyPort] () mutable {
             return std::make_shared<GroupNetworkManager>(
                 env,
                 [=](const GroupNetworkManager::State &state) {
@@ -1221,7 +1224,7 @@ public:
                             strong->updateSsrcActivity(ssrc);
                         }
                     });
-                }, threads);
+                }, threads, proxyHost, proxyPort);
         }));
 
     #if USE_RNNOISE
@@ -3523,6 +3526,7 @@ private:
 
 private:
     std::shared_ptr<Threads> _threads;
+    std::unique_ptr<Proxy> _proxy;
     GroupConnectionMode _connectionMode = GroupConnectionMode::GroupConnectionModeNone;
 
     std::string _statsLogPath;

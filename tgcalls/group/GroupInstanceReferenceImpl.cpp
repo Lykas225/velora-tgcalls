@@ -41,6 +41,7 @@
 #include "absl/strings/match.h"
 #include "p2p/client/basic_port_allocator.h"
 #include "p2p/base/basic_packet_socket_factory.h"
+#include "v2/Socks5PacketSocketFactory.h"
 #include "rtc_base/network.h"
 #include "rtc_base/rtc_certificate_generator.h"
 #include "rtc_base/crypto_random.h"
@@ -546,6 +547,7 @@ private:
 public:
     GroupInstanceReferenceInternal(GroupInstanceDescriptor &&descriptor, std::shared_ptr<Threads> threads)
         : _threads(std::move(threads))
+        , _proxy(std::move(descriptor.proxy))
         , _networkStateUpdated(std::move(descriptor.networkStateUpdated))
         , _audioLevelsUpdated(std::move(descriptor.audioLevelsUpdated))
         , _createAudioDeviceModule(std::move(descriptor.createAudioDeviceModule))
@@ -823,6 +825,9 @@ public:
         config.bundle_policy = webrtc::PeerConnectionInterface::kBundlePolicyMaxBundle;
         config.rtcp_mux_policy = webrtc::PeerConnectionInterface::RtcpMuxPolicy::kRtcpMuxPolicyRequire;
         config.continual_gathering_policy = webrtc::PeerConnectionInterface::ContinualGatheringPolicy::GATHER_CONTINUALLY;
+        if (_proxy) {
+            config.tcp_candidate_policy = webrtc::PeerConnectionInterface::TcpCandidatePolicy::kTcpCandidatePolicyEnabled;
+        }
         if (_iosInAppScreencast) {
             // Periodic bandwidth probes while the screen capture sends below its estimate, stopping near
             // the cap (GroupReferenceFieldTrials): see iosScreencastFieldTrial.
@@ -895,9 +900,21 @@ public:
         }
 
         _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
-        _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(_threads->getNetworkThread()->socketserver());
-        _networkManager = std::make_unique<webrtc::BasicNetworkManager>(webrtc::CreateEnvironment(), _threads->getNetworkThread()->socketserver(), _networkMonitorFactory.get());
-        pcDeps.allocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(), _networkManager.get(), _socketFactory.get());
+        auto *socketServer = _threads->getNetworkThread()->socketserver();
+        if (_proxy) {
+            _proxySocketFactory = std::make_unique<Socks5SocketFactory>(socketServer, *_proxy);
+            _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(_proxySocketFactory.get());
+        } else {
+            _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(socketServer);
+        }
+        _networkManager = std::make_unique<webrtc::BasicNetworkManager>(webrtc::CreateEnvironment(), socketServer, _networkMonitorFactory.get());
+        auto portAllocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(), _networkManager.get(), _socketFactory.get());
+        if (_proxy) {
+            uint32_t flags = portAllocator->flags();
+            flags |= webrtc::PORTALLOCATOR_DISABLE_UDP | webrtc::PORTALLOCATOR_DISABLE_STUN;
+            portAllocator->set_flags(flags);
+        }
+        pcDeps.allocator = std::move(portAllocator);
 
         auto pcOrError = _peerConnectionFactory->CreatePeerConnectionOrError(config, std::move(pcDeps));
         if (!pcOrError.ok()) {
@@ -2997,6 +3014,7 @@ private:
     };
 
     std::shared_ptr<Threads> _threads;
+    std::unique_ptr<Proxy> _proxy;
 
     // Callbacks from descriptor.
     std::function<void(GroupNetworkState)> _networkStateUpdated;
@@ -3075,6 +3093,7 @@ private:
     webrtc::scoped_refptr<WrappedAudioDeviceModule> _audioDeviceModule;
 
     std::unique_ptr<webrtc::NetworkMonitorFactory> _networkMonitorFactory;
+    std::unique_ptr<Socks5SocketFactory> _proxySocketFactory;
     std::unique_ptr<webrtc::BasicPacketSocketFactory> _socketFactory;
     std::unique_ptr<webrtc::BasicNetworkManager> _networkManager;
 
