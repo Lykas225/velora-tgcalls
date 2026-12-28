@@ -274,7 +274,7 @@ private:
         if (_phase == Phase::kSendingGreeting || _phase == Phase::kSendingConnect) {
             flushHandshake();
         } else if (_phase == Phase::kReady) {
-            NotifyReadyToSend(this);
+            NotifyWriteEvent(this);
         }
     }
 
@@ -354,7 +354,7 @@ private:
         eraseReadAhead(replySize);
         _phase = Phase::kReady;
         NotifyConnectEvent(this);
-        NotifyReadyToSend(this);
+        NotifyWriteEvent(this);
         if (!_readAhead.empty()) {
             NotifyReadEvent(this);
         }
