@@ -239,6 +239,10 @@ _dataChannelMessageReceived(configuration.dataChannelMessageReceived) {
     
     _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
     auto *socketServer = _threads->getNetworkThread()->socketserver();
+    if (_proxy) {
+        _proxySocketFactory = std::make_unique<Socks5SocketFactory>(socketServer, *_proxy);
+        _underlyingSocketFactory = _proxySocketFactory.get();
+    }
     std::unique_ptr<webrtc::PacketSocketFactory> baseSocketFactory;
     if (getCustomParameterBool(_customParameters, "network_standalone_reflectors")) {
         baseSocketFactory = std::make_unique<WrappedBasicPacketSocketFactory>(

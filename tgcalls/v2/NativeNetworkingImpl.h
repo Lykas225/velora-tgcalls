@@ -53,6 +53,7 @@ struct Message;
 class SctpDataChannelProviderInterfaceImpl;
 class MtProtoDtlsTransport;
 class Threads;
+class Socks5SocketFactory;
 
 class NativeNetworkingImpl : public InstanceNetworking, public std::enable_shared_from_this<NativeNetworkingImpl> {
 public:
@@ -117,6 +118,8 @@ private:
     std::unique_ptr<webrtc::PacketSocketFactory> _socketFactory;
     std::unique_ptr<webrtc::NetworkManager> _networkManager;
     std::unique_ptr<webrtc::TurnCustomizer> _turnCustomizer;
+    // Keep this alive until the relay port factory and its ports are destroyed.
+    std::unique_ptr<Socks5SocketFactory> _proxySocketFactory;
     std::unique_ptr<webrtc::RelayPortFactoryInterface> _relayPortFactory;
     std::unique_ptr<webrtc::BasicPortAllocator> _portAllocator;
     std::unique_ptr<webrtc::AsyncDnsResolverFactoryInterface> _asyncResolverFactory;

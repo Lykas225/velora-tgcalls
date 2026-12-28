@@ -631,6 +631,12 @@ public:
 
         _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
         auto *socketServer = _threads->getNetworkThread()->socketserver();
+        if (_proxy) {
+            _proxySocketFactory = std::make_unique<Socks5SocketFactory>(socketServer, *_proxy);
+        }
+        webrtc::SocketFactory *relaySocketFactory = _proxy
+            ? static_cast<webrtc::SocketFactory *>(_proxySocketFactory.get())
+            : socketServer;
         auto baseSocketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(socketServer);
         if (_proxy) {
             _socketFactory = std::make_unique<Socks5PacketSocketFactory>(socketServer, std::move(baseSocketFactory), *_proxy);
@@ -638,7 +644,7 @@ public:
             _socketFactory = std::move(baseSocketFactory);
         }
         _networkManager = std::make_unique<webrtc::BasicNetworkManager>(webrtc::CreateEnvironment(), socketServer, _networkMonitorFactory.get());
-        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, _threads->getNetworkThread()->socketserver(), getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"));
+        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, relaySocketFactory, getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"));
 
         auto portAllocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(), _networkManager.get(), _socketFactory.get(), nullptr, _relayPortFactory.get());
 
@@ -2164,6 +2170,7 @@ private:
     std::unique_ptr<webrtc::NetworkMonitorFactory> _networkMonitorFactory;
     std::unique_ptr<webrtc::PacketSocketFactory> _socketFactory;
     std::unique_ptr<webrtc::BasicNetworkManager> _networkManager;
+    std::unique_ptr<Socks5SocketFactory> _proxySocketFactory;
     std::unique_ptr<webrtc::RelayPortFactoryInterface> _relayPortFactory;
 
     webrtc::scoped_refptr<webrtc::PeerConnectionFactoryInterface> _peerConnectionFactory;
