@@ -852,7 +852,7 @@ public:
         const bool allowHostnameIceServers = getCustomParameterBoolDefaultTrue(_customParameters, "network_reference_allow_hostname_ice_servers");
 
         for (auto &server : _rtcServers) {
-            if (server.isTcp && !_proxy) {
+            if ((server.isTcp && !_proxy) || (_proxy && !server.isTurn)) {
                 continue;
             }
 
@@ -894,7 +894,7 @@ public:
 
                 mappedServer.urls.push_back(
                     "turn:" + address.HostAsURIString() + ":" + std::to_string(server.port)
-                    + (server.isTcp ? "?transport=tcp" : ""));
+                    + ((_proxy || server.isTcp) ? "?transport=tcp" : ""));
                 mappedServer.username = server.login;
                 mappedServer.password = server.password;
 

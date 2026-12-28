@@ -352,7 +352,7 @@ void NativeNetworkingImpl::resetDtlsSrtpTransport() {
                 webrtc::SocketAddress(server.host, server.port),
                 server.login,
                 server.password,
-                server.isTcp ? webrtc::PROTO_TCP : webrtc::PROTO_UDP
+                (_proxy || server.isTcp) ? webrtc::PROTO_TCP : webrtc::PROTO_UDP
             ));
         } else {
             webrtc::SocketAddress stunAddress = webrtc::SocketAddress(server.host, server.port);
