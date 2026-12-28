@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "../Instance.h"
 #include "api/async_dns_resolver.h"
 #include "api/environment/environment.h"
 #include "api/packet_socket_factory.h"
