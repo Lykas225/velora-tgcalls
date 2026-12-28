@@ -647,6 +647,12 @@ public:
         _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, relaySocketFactory, getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"));
 
         auto portAllocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(), _networkManager.get(), _socketFactory.get(), nullptr, _relayPortFactory.get());
+        if (_proxy) {
+            // A SOCKS5 TCP tunnel must never allow ICE/STUN to open side-channel UDP sockets.
+            portAllocator->set_flags(portAllocator->flags()
+                | webrtc::PORTALLOCATOR_DISABLE_UDP
+                | webrtc::PORTALLOCATOR_DISABLE_STUN);
+        }
 
         if (getCustomParameterBool(_customParameters, "network_disable_stun_when_unconfigured")) {
             bool hasStunServer = false;
