@@ -81,9 +81,15 @@ public:
         } else if (_socket->GetState() == CS_CONNECTED) {
             onConnect();
         }
-        // A successful initiation is reported to WebRTC as a pending connection.
-        // NotifyConnectEvent(this) is emitted only after the SOCKS5 CONNECT reply.
-        return 0;
+        // Socket::Connect follows the non-blocking BSD contract: -1 plus
+        // EWOULDBLOCK means the connection is pending. Returning 0 here tells
+        // AsyncTCPSocket that the connection is already established, before the
+        // SOCKS5 handshake has completed, so WebRTC may start ICE/TLS too early.
+        if (_phase == Phase::kFailed) {
+            return -1;
+        }
+        _localError = EWOULDBLOCK;
+        return -1;
     }
 
     int Send(const void *data, size_t size) override {
@@ -188,6 +194,8 @@ private:
         kConnecting,
         kSendingGreeting,
         kWaitingGreeting,
+        kSendingAuth,
+        kWaitingAuth,
         kSendingConnect,
         kWaitingConnect,
         kReady,
@@ -207,7 +215,10 @@ private:
             return;
         }
         _phase = Phase::kSendingGreeting;
-        _writeBuffer = {5, 1, 0}; // SOCKS5, one method, no authentication.
+        const bool hasCredentials = !_proxy.login.empty() || !_proxy.password.empty();
+        _writeBuffer = hasCredentials
+            ? std::vector<uint8_t>{5, 2, 0, 2} // no-auth or username/password
+            : std::vector<uint8_t>{5, 1, 0};
         _writeOffset = 0;
         flushHandshake();
     }
@@ -260,6 +271,8 @@ private:
 
         if (_phase == Phase::kSendingGreeting) {
             _phase = Phase::kWaitingGreeting;
+        } else if (_phase == Phase::kSendingAuth) {
+            _phase = Phase::kWaitingAuth;
         } else if (_phase == Phase::kSendingConnect) {
             _phase = Phase::kWaitingConnect;
         }
@@ -273,7 +286,7 @@ private:
     }
 
     void onWrite() {
-        if (_phase == Phase::kSendingGreeting || _phase == Phase::kSendingConnect) {
+        if (_phase == Phase::kSendingGreeting || _phase == Phase::kSendingAuth || _phase == Phase::kSendingConnect) {
             flushHandshake();
         } else if (_phase == Phase::kReady) {
             NotifyWriteEvent(this);
@@ -314,9 +327,45 @@ private:
             if (_readAhead.size() < 2) {
                 return;
             }
-            const bool accepted = _readAhead[0] == 5 && _readAhead[1] == 0;
+            if (_readAhead[0] != 5) {
+                closeWithError(EPROTO);
+                return;
+            }
+            const uint8_t method = _readAhead[1];
             eraseReadAhead(2);
-            if (!accepted) {
+            if (method == 0) {
+                queueConnectRequest();
+                return;
+            }
+            if (method != 2) {
+                closeWithError(EACCES);
+                return;
+            }
+            if (_proxy.login.empty() || _proxy.password.empty()
+                    || _proxy.login.size() > 255 || _proxy.password.size() > 255) {
+                closeWithError(EACCES);
+                return;
+            }
+            _writeBuffer.clear();
+            _writeBuffer.reserve(_proxy.login.size() + _proxy.password.size() + 3);
+            _writeBuffer.push_back(1); // RFC 1929 version
+            _writeBuffer.push_back(static_cast<uint8_t>(_proxy.login.size()));
+            _writeBuffer.insert(_writeBuffer.end(), _proxy.login.begin(), _proxy.login.end());
+            _writeBuffer.push_back(static_cast<uint8_t>(_proxy.password.size()));
+            _writeBuffer.insert(_writeBuffer.end(), _proxy.password.begin(), _proxy.password.end());
+            _writeOffset = 0;
+            _phase = Phase::kSendingAuth;
+            flushHandshake();
+            return;
+        }
+
+        if (_phase == Phase::kWaitingAuth) {
+            if (_readAhead.size() < 2) {
+                return;
+            }
+            const bool authenticated = _readAhead[0] == 1 && _readAhead[1] == 0;
+            eraseReadAhead(2);
+            if (!authenticated) {
                 closeWithError(EACCES);
                 return;
             }
@@ -355,6 +404,7 @@ private:
         }
         eraseReadAhead(replySize);
         _phase = Phase::kReady;
+        _localError = 0;
         NotifyConnectEvent(this);
         NotifyWriteEvent(this);
         if (!_readAhead.empty()) {
